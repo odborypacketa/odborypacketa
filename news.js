@@ -19,25 +19,52 @@
   };
   const news = document.querySelector('#news');
   if (news) {
-    const update = () => {
+    const filters = document.querySelector('.news-filters');
+    const selectFilter = selected => {
+      filters?.querySelectorAll('[data-news-filter]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.newsFilter === selected));
+      });
+    };
+    if (filters) filters.hidden = false;
+    const update = (scrollToHash = false) => {
       let hash = ''; try { hash = decodeURIComponent(location.hash.slice(1)); } catch (_) {}
       const articles = [...news.querySelectorAll(':scope > article.news-article')];
+      const selected = filters?.querySelector('[aria-pressed="true"]')?.dataset.newsFilter || 'all';
+      let hasRecent = false;
       for (const article of articles) {
         ensureId(article);
         const date = article.querySelector('time[datetime]')?.dateTime;
-        article.hidden = !!date && !recent(date) && article.id !== hash;
+        const matches = selected === 'all' || article.dataset.newsCategory === selected;
+        const isCurrent = !date || recent(date);
+        hasRecent ||= matches && isCurrent;
+        article.hidden = !(matches && isCurrent) && !(scrollToHash && article.id === hash);
       }
-      document.querySelector('#news-empty').hidden = articles.some(article => recent(article.querySelector('time[datetime]')?.dateTime || ''));
-      if (hash) document.getElementById(hash)?.scrollIntoView();
+      const empty = document.querySelector('#news-empty');
+      empty.hidden = hasRecent;
+      empty.textContent = selected === 'statements'
+        ? 'Za posledný mesiac zatiaľ nemáme žiadne oficiálne stanoviská.'
+        : 'Za posledný mesiac zatiaľ nemáme žiadne aktuality.';
+      if (scrollToHash && hash) document.getElementById(hash)?.scrollIntoView();
     };
-    update(); window.addEventListener('hashchange', update);
+    filters?.addEventListener('click', event => {
+      const button = event.target.closest('[data-news-filter]');
+      if (!button) return;
+      selectFilter(button.dataset.newsFilter);
+      update();
+    });
+    const showLinkedArticle = () => {
+      selectFilter(location.hash === '#oficialne-stanoviska' ? 'statements' : 'all');
+      update(true);
+    };
+    showLinkedArticle();
+    window.addEventListener('hashchange', showLinkedArticle);
   }
   const archive = document.querySelector('#archive');
   if (archive) {
     fetch('./', {cache:'no-cache'}).then(response => {if (!response.ok) throw Error('archive'); return response.text();}).then(source => {
       const doc = new DOMParser().parseFromString(source,'text/html');
       const nodes = [...doc.querySelectorAll('#news > article.news-article')]; nodes.forEach(ensureId);
-      const articles = nodes.map(article => ({id:article.id, date:article.querySelector('time[datetime]')?.dateTime, title:article.querySelector('h3')?.textContent})).filter(a => a.id && a.date && a.title && a.date < cutoff).sort((a,b) => b.date.localeCompare(a.date));
+      const articles = nodes.map(article => ({id:article.id, date:article.querySelector('time[datetime]')?.dateTime, title:article.querySelector('h3')?.textContent, link:article.querySelector('[data-article-link]')?.getAttribute('href')})).filter(a => a.id && a.date && a.title && a.date < cutoff).sort((a,b) => b.date.localeCompare(a.date));
       archive.replaceChildren(); let current = '';
       for (const article of articles) {
         const group = article.date.slice(0,7);
@@ -48,7 +75,7 @@
         }
         const li=document.createElement('li'), time=document.createElement('time'), link=document.createElement('a');
         time.dateTime=article.date; time.textContent=article.date.split('-').reverse().map(Number).join('. ') + '. ';
-        link.href=`./#${encodeURIComponent(article.id)}`; link.textContent=article.title; li.append(time,link); archive.lastElementChild.append(li);
+        link.href=article.link || `./#${encodeURIComponent(article.id)}`; link.textContent=article.title; li.append(time,link); archive.lastElementChild.append(li);
       }
       if (!articles.length) archive.textContent='Zatiaľ tu nie sú žiadne staršie aktuality.';
     }).catch(() => {
